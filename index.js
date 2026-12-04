@@ -47,28 +47,75 @@ const apiMessage = document.getElementById('api-message')
 async function fetchStockData() {
     document.querySelector('.action-panel').style.display = 'none'
     loadingArea.style.display = 'flex'
+
     try {
         const stockData = await Promise.all(tickersArr.map(async (ticker) => {
-            const url = `https://api.polygon.io/v2/aggs/ticker/${ticker}/range/1/day/${dates.startDate}/${dates.endDate}?apiKey=${process.env.POLYGON_API_KEY}`
-            const response = await fetch(url)
-            const data = await response.text()
-            const status = await response.status
-            if (status === 200) {
-                apiMessage.innerText = 'Creating report...'
-                return data
-            } else {
-                loadingArea.innerText = 'There was an error fetching stock data.'
+            const response = await fetch('http://localhost:3000/api/stocks', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    ticker,
+                    startDate: dates.startDate,
+                    endDate: dates.endDate
+                })
+            })
+
+            const data = await response.json()
+
+            if (!response.ok) {
+                throw new Error(data.error || `Unable to fetch data for ${ticker}.`)
             }
+
+            apiMessage.innerText = 'Creating report...'
+            return JSON.stringify(data)
         }))
-        fetchReport(stockData.join(''))
-    } catch(err) {
+
+        await fetchReport(stockData.join('\n'))
+    } catch (err) {
         loadingArea.innerText = 'There was an error fetching stock data.'
-        console.error('error: ', err)
+        console.error('Stock data error:', err)
     }
 }
 
 async function fetchReport(data) {
-    /** AI goes here **/
+    try {
+        const response = await fetch('http://localhost:3000/api/report', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                prompt: `Summarize the historical stock data below using exactly this format:
+
+TSLA
+Price movement: [brief description]
+Trading volume: [brief description]
+
+AAPL
+Price movement: [brief description]
+Trading volume: [brief description]
+
+Use only tickers present in the data, and include each ticker once.
+Use plain text only. Do not use Markdown, asterisks, forecasts, or trading recommendations.
+If a value is unavailable, say so rather than guessing.
+
+${data}`
+            })
+        });
+
+        const result = await response.json();
+
+        if (!response.ok) {
+            throw new Error(result.error || 'Unable to generate the report.');
+        }
+
+        renderReport(result.text);
+    } catch (err) {
+        console.error('Gemini report error:', err);
+        loadingArea.innerText = 'There was an error generating the report.';
+    }
 }
 
 function renderReport(output) {
